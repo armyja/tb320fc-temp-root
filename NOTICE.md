@@ -16,6 +16,14 @@
   - 未修改其许可证、未移除其版权声明。
 - 若要重新分发本仓库的 APK，请保留本 NOTICE 与 `LICENSE`，并保留上游 Apache-2.0 声明。
 
+## 1.5 Sesame（推荐的 page-free 路线与 profile 生成器）
+
+- 项目：<https://github.com/Haoyu-UT/sesame-root>
+- 许可：**Apache License 2.0**
+- 用法：本仓库**不分发**其源码或二进制；`docs/SESAME_PAGEFREE.md` 记录了使用其发布工具为本机生成
+  profile 的步骤，`profile/tb320fc-5.10.209-sesame-anchor.conf` 是用其 `libextract.so` 从本机
+  `boot.img` 生成的派生数据。Sesame 本身是 GhostLock 的 fork，特此致谢。
+
 ## 2. Shizuku（App 的 shell 通道）
 
 - 项目：<https://github.com/RikkaApps/Shizuku>

@@ -95,6 +95,18 @@
 > 手动排查/修复：`adb push` 一份干净的 `assets/ghostlock-dev` 与 `assets/profile.bin`
 > 到 `/data/local/tmp/`，`adb shell sync`，再用 `md5sum` 对比。
 
+## 坑 10（2026-12-30）：`pselect pre-select attempt=1/4` 之后直接重启
+
+- **现象**：连续多次运行都在这行之后设备立刻重启（panic），日志里没有更多输出；
+  换 profile、换时间、重启再试都一样。我们遇到连续 7 次。
+- **定位**：把日志写盘加了 `fsync` 之后，panic 前最后一行终于能保留下来，就是上面那行
+  （配合 `pselect route setup ... page=ffffff883b718000 fake_lock=…`）。
+- **根因**：旧 `select_stack` 是 **page-based**：先泄漏一个页、释放、用受控内容回收，
+  再假设分配器把同一页还给我们。这页一旦被别的对象拿走，内核在 PI 走链时就会崩。
+- **修法**：用 [Sesame](https://github.com/Haoyu-UT/sesame-root) 的 **page-free** `select_stack`
+  路线（锁放在内核 `.bss` 固定锚点区，不依赖页面回收）。本机实测 3/3 次冷启动成功，约 12 秒。
+  见 [SESAME_PAGEFREE.md](SESAME_PAGEFREE.md)。
+
 ---
 
 ## 症状 → 处理 速查

@@ -8,7 +8,7 @@
 - App 源码：`app/`（纯 Java，不用 Gradle，`aapt2 + javac + d8 + apksigner` 直接出包）
 - 设备适配参数：`profile/`（HOCON + 打包脚本）
 - 对上游 GhostLock 的改动：`native/patches/`
-- 预编译 App：`dist/tb320fc-ghostroot-v5.apk`
+- 预编译 App：`dist/tb320fc-ghostroot-v6.apk`
 
 ---
 
@@ -36,12 +36,28 @@ KernelSU 以 LKM 方式 late-load），重启后完全消失。
 
 ---
 
+## 二·五、推荐方案（2026-12-30 新增：Sesame page-free 路线）
+
+本仓库的 App 走的是 upstream GhostLock 的 **page-based** `select_stack` 路线：
+要"喷射一个页面 → 释放 → 回收"，页面被别的对象抢走时内核会在 `pselect` 竞态点 **panic 重启**。
+实测里这是最常见的失败方式（2026-12-29/30 连续 7 次）。
+
+[Sesame](https://github.com/Haoyu-UT/sesame-root) 的 **page-free select_stack** 把锁放在内核 `.bss` 的固定锚点区，
+不再依赖页面回收，**本机实测 3/3 次冷启动成功（约 12 秒）**。如果你想要更稳的路径，优先用：
+
+- 步骤与命令：[docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md)
+- 已生成好的 profile：`profile/tb320fc-5.10.209-sesame-anchor.conf`（v4 格式，带 `anchor` = page_free）
+
+本仓库的 App（下面第三节）仍然可用，适合想一键/图形化操作、且能接受 1/3 左右成功率的场景。
+
+---
+
 ## 三、快速开始
 
 ### 方式 A：装 App（推荐）
 
 ```sh
-adb install -r dist/tb320fc-ghostroot-v5.apk
+adb install -r dist/tb320fc-ghostroot-v6.apk
 ```
 
 1. 先让 **Shizuku** 跑起来（App 内「通过无线调试启动」，或用 adb 拉起 `libshizuku.so`）；
@@ -84,8 +100,10 @@ child uid = 0
 | 失败形态 | 约 2/3 卡住（不重启，内核半死，需重启）；约 1/3 直接 panic 重启 |
 | 会不会变砖/丢数据 | **不会**。全程只改运行内存，不写分区 |
 | 期望拿到 root 的时间 | 顺利 15–25 秒；典型 3–8 分钟；运气差 10 分钟上下 |
+| Sesame page-free 路线（推荐） | 2026-12-30 实测 **3/3 次冷启动成功**，约 12 秒，无 panic |
 
 **单次失败是正常现象，不是坏了。** App 会自动重启继续。
+（问：为什么老路线会 panic、page-free 怎么修的 → 见 [docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md)）
 
 ---
 
@@ -124,7 +142,8 @@ dist/               预编译 APK（Release 附件）
 | [docs/PRINCIPLE.md](docs/PRINCIPLE.md) | 漏洞原理与提权链路（W1 / W2 / handoff），为什么本机必须走 select 路由 |
 | [docs/PARAMS.md](docs/PARAMS.md) | 本机全部参数与**来源**（每个偏移在哪条指令里量到的） |
 | [docs/BUILD.md](docs/BUILD.md) | 如何从上游源码构建 native、如何构建 App、如何打包 profile |
-| [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) | 已知问题与排查（含我们踩过的 7 个坑） |
+| [docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md) | **推荐路线**：Sesame page-free select_stack 的原理、步骤、实测结果 |
+| [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) | 已知问题与排查（含我们踩过的 10 个坑） |
 | [docs/SAFETY.md](docs/SAFETY.md) | 安全边界：能做什么、不能做什么、失败后果 |
 
 ## 八、免责声明
@@ -136,10 +155,25 @@ dist/               预编译 APK（Release 附件）
 
 ## 九、许可与致谢
 
-- 本仓库自有代码：**Apache-2.0**（见 `LICENSE`）。
-- 核心漏洞利用实现来自 [GhostLock](https://github.com/YuKongA/ghostlock-app)（Apache-2.0），
-  我们只做了设备适配（patch 见 `native/patches/`），并保留其版权声明，详见 [NOTICE.md](NOTICE.md)。
-- [Shizuku](https://github.com/RikkaApps/Shizuku)（Apache-2.0）：App 通过它获得 shell 通道；
-  AAR 在构建时从 Maven Central 拉取，未修改。
-- [KernelSU](https://github.com/tiann/KernelSU)（GPL-2.0）：**不随本仓库分发**，
-  需要你自行从其官方 Release 安装，脚本通过其 `ksud` 完成 `late-load`。
+本项目的每一步都站在别人的成果上，在此逐一致敬（许可均已核对）：
+
+- **本仓库自有代码**：Apache-2.0（见 `LICENSE`）。
+- **[Sesame](https://github.com/Haoyu-UT/sesame-root)**（Apache-2.0）：
+  GhostLock 的优化分支，贡献了本机验证通过的 **page-free select_stack 路线**、profile 提取器
+  与 `sigreturn` 路线。`docs/SESAME_PAGEFREE.md` 记录的流程、`profile/tb320fc-5.10.209-sesame-anchor.conf`
+  均由其实用工具生成；我们只做了本机适配套用，未修改其代码。**特别致敬**。
+- **[GhostLock / LSPrivilege](https://github.com/YuKongA/ghostlock-app)**（我们用的快照 commit
+  `4bcf704` 为 Apache-2.0；上游现已迁至 [LSPosed/LSPrivilege](https://github.com/LSPosed/LSPrivilege)，
+  新代码为 GPL-3.0）：CVE-2026-43499 的原始利用实现与 App 框架。本仓库的 App 与 native 适配
+  都是基于它的这一快照（patch 见 `native/patches/`），保留其版权声明，详见 [NOTICE.md](NOTICE.md)。
+- **[Shizuku](https://github.com/RikkaApps/Shizuku)**（Apache-2.0）：App 通过它获得 shell 通道与重启权限；
+  AAR 在构建时从 Maven Central 拉取（13.1.5），未修改。
+- **[KernelSU](https://github.com/tiann/KernelSU)**（GPL-2.0，及其衍生 ReSukiSU / BakaSU / KowSU）：
+  **不随本仓库分发**，需你自行从其官方 Release 安装；root 脚本通过其 `ksud` 完成 `late-load`。
+- **[awesome-temporary-root](https://github.com/fynks/awesome-temporary-root)**：收录了本机适配并整理了
+  同类方案，是我们扩大搜索范围的入口。
+- **其它参考**：[JoinChang/ghostlock-oneplus](https://github.com/JoinChang/ghostlock-oneplus)（早期 kernel
+  偏移研究）、[x-spy/CVE-2026-43499-popsicle](https://github.com/x-spy/CVE-2026-43499-popsicle)、
+  [YuKongA/CVE-2026-98260](https://github.com/YuKongA/CVE-2026-98260)（InfinityCore Timer 研究）。
+
+如发现署名遗漏或许可标注不准确，欢迎提 issue 更正。

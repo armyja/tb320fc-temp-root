@@ -18,7 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Date;
@@ -56,6 +56,7 @@ public final class MainActivity extends Activity implements Runner.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        handleInterruptedRun();
         refreshStatus();
         if (!busy && Status.autoRetry(this)) {
             if (!Runner.shizukuAlive()) {
@@ -116,6 +117,31 @@ public final class MainActivity extends Activity implements Runner.Listener {
 
     private SharedPreferences prefs() {
         return getSharedPreferences(Status.PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** 上次尝试没有正常收尾（进程被内核 panic/重启杀掉）时的处理：
+     *  记一条明确的结果，并保留"继续尝试"的意愿（有 Shizuku 时自动接着跑）。 */
+    private void handleInterruptedRun() {
+        if (!Status.running(this)) return;
+        Status.setRunning(this, false);
+        Status.remember(this, "内核崩溃重启（上次运行被 panic 打断）");
+        if (!Status.rootAliveNow()) Status.setAutoRetry(this, true);
+    }
+
+    /** 现在已经是临时 root 了吗？（本地判断 + Shizuku 探测 /proc/modules，带缓存） */
+    private boolean alreadyRooted() {
+        if (Status.rootAliveNow() || sameBootAsRooted()) return true;
+        if (!Runner.shizukuAlive() || !Runner.hasPermission()) return false;
+        try {
+            String cnt = Runner.shellOut("/system/bin/grep -c '^kernelsu ' /proc/modules").trim();
+            if (!cnt.isEmpty() && !"0".equals(cnt)) {
+                String bootId = Runner.shellOut("/system/bin/cat /proc/sys/kernel/random/boot_id").trim();
+                Status.markRooted(this, bootId);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     /** Shizuku 没准备好时不要把"开机后续跑"标记清掉，否则这一轮就悄悄结束了。 */
@@ -200,6 +226,17 @@ public final class MainActivity extends Activity implements Runner.Listener {
         android.util.Log.i("GhostRoot", "start why=" + why + " busy=" + busy
                 + " alive=" + Runner.shizukuAlive() + " perm=" + Runner.hasPermission());
         if (busy) return;
+        if (alreadyRooted()) {
+            // 已经 root 了就别再跑 exploit：既没必要，又在 KernelSU 加载状态下增加风险
+            Status.setAutoRetry(this, false);
+            setRound(0);
+            ui.post(() -> {
+                phase.setTextColor(0xFF2E7D32);
+                phase.setText("已经是临时 root，不需要再跑一次（重启后失效）。");
+                refreshStatus();
+            });
+            return;
+        }
         if (!Runner.shizukuAlive()) {
             Task_keepAutoRetry();
             phase.setTextColor(Color.RED);
@@ -233,6 +270,7 @@ public final class MainActivity extends Activity implements Runner.Listener {
         runBtn.setEnabled(false);
         log.setText("");
         recent.clear();
+        Status.setRunning(this, true);
         refreshStatus();
         append("=== 第 " + r + "/" + MAX_BOOTS + " 次尝试（" + why + "）===");
 
@@ -252,11 +290,13 @@ public final class MainActivity extends Activity implements Runner.Listener {
         android.util.Log.i("GhostRoot", "attempt=" + r + " reason=" + Runner.lastFailure());
         switch (r) {
             case ROOTED:
+                Status.setRunning(this, false);
                 setRound(0);
                 Status.setAutoRetry(this, false);
                 finish("成功", "临时 root 已就绪");
                 return;
             case NO_SHIZUKU:
+                Status.setRunning(this, false);
                 setRound(0);
                 finish("中止", "Shizuku 不可用或未授权：" + Runner.lastFailure());
                 return;
@@ -290,6 +330,7 @@ public final class MainActivity extends Activity implements Runner.Listener {
     }
 
     private void failed(String reason, boolean reboot) {
+        Status.setRunning(this, false);
         if (Status.rootAliveNow()) {
             // 日志判定失败但 root 其实已经在了（例如最后几行没读到）：别重启，直接算成功
             setRound(0);
@@ -358,20 +399,23 @@ public final class MainActivity extends Activity implements Runner.Listener {
         });
     }
 
-    /** 同时落盘，方便事后 adb pull 或发给别人看。 */
+    /** 同时落盘并 fsync，方便事后 adb pull——也保证内核 panic 重启后最后几行还在。 */
     private void logToFile(String line) {
+        FileOutputStream fos = null;
         try {
             File dir = getExternalFilesDir(null);
             if (dir == null) return;
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
-            try (FileWriter w = new FileWriter(new File(dir, "ghostroot.log"), true)) {
-                w.write(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
-                w.write(' ');
-                w.write(line);
-                w.write('\n');
-            }
+            fos = new FileOutputStream(new File(dir, "ghostroot.log"), true);
+            String text = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date())
+                    + " " + line + "\n";
+            fos.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            fos.getFD().sync();
         } catch (Throwable ignored) {
+        } finally {
+            if (fos != null) try { fos.close(); } catch (Throwable ignored) {
+            }
         }
     }
 

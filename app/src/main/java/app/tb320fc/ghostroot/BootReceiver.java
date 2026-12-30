@@ -16,7 +16,13 @@ public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         android.util.Log.i("GhostRoot", "BootReceiver action=" + intent.getAction()
-                + " autoRetry=" + Status.autoRetry(ctx));
+                + " autoRetry=" + Status.autoRetry(ctx) + " running=" + Status.running(ctx));
+        // 上次运行没正常收尾（被内核 panic 打断）→ 记结果并标记继续
+        if (Status.running(ctx)) {
+            Status.setRunning(ctx, false);
+            Status.remember(ctx, "内核崩溃重启（上次运行被 panic 打断）");
+            if (!Status.rootAliveNow()) Status.setAutoRetry(ctx, true);
+        }
         if (!Status.autoRetry(ctx)) {
             // 手动/调试触发时也给个反馈，便于确认组件可达
             android.util.Log.i("GhostRoot", "autoRetry off, nothing to do");

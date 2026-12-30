@@ -15,6 +15,7 @@ public final class Status {
     public static final String KEY_LAST_TIME = "last_time";
     public static final String KEY_AUTO_RETRY = "auto_retry";
     public static final String KEY_ROOT_BOOT = "root_boot_id";
+    public static final String KEY_RUNNING = "running";
 
     public boolean rootAlive;      // KernelSU 模块是否加载（唯一可靠的“当前是否临时 root”信号）
     public String selinux;         // Enforcing / Permissive / 未知
@@ -112,6 +113,18 @@ public final class Status {
     public static void setAutoRetry(Context ctx, boolean on) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_AUTO_RETRY, on).apply();
+    }
+
+    /** 运行中标记：每次尝试开始前置 true，正常结束（成功/失败）置 false。
+     * 若下次打开 App 时仍为 true，说明上次尝试是被内核 panic/重启打断的。 */
+    public static void setRunning(Context ctx, boolean on) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_RUNNING, on).apply();
+    }
+
+    public static boolean running(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RUNNING, false);
     }
 
     public static boolean autoRetry(Context ctx) {
