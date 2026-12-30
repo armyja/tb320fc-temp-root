@@ -107,6 +107,20 @@
   路线（锁放在内核 `.bss` 固定锚点区，不依赖页面回收）。本机实测 3/3 次冷启动成功，约 12 秒。
   见 [SESAME_PAGEFREE.md](SESAME_PAGEFREE.md)。
 
+## 坑 11（2026-12-30）：v7 第一次跑出 `HANDOFF-SUMMARY handoff=manager-not-ready targets=0`
+
+- **现象**：page-free 主流程成功（`child is root!`），但紧接着
+  `HANDOFF-SUMMARY handoff=manager-not-ready targets=0`，随后 `enforce=0` 且 KernelSU 没加载；
+  旧成功判定把「拿到 uid 0」当成功，结果误报成功。
+- **根因**（两个）：
+  1. `ksud` 探测的包名列表把 `me.weishu.kernelsu` 错写成 `com.weishu.kernelsu`；
+  2. Shizuku 拉起的 shell 环境较苛刻：只靠 `PATH` 找 `pm/unzip/...` 不稳，且 Android 的 `cmd`
+     在极简环境下会失败（`printf` 在 mksh 里是外置 toybox 命令，也不是 builtin）。
+- **修法**：命令里先显式导出完整 `PATH`（含 `/apex/com.android.runtime/bin`），所有外部命令用
+  绝对路径（`/system/bin/cmd`、`/system/bin/unzip`、`/system/bin/printf` …），包名列表改用
+  `me.weishu.kernelsu` 等正确列表；**成功判定改为必须看到 `KernelSU ready` /
+  `HANDOFF-SUMMARY handoff=ok` 或 `/proc/modules` 里有 `kernelsu`**，handoff 失败算失败并自动重启。
+
 ---
 
 ## 症状 → 处理 速查

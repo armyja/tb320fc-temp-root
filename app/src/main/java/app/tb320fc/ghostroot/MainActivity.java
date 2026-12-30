@@ -194,7 +194,7 @@ public final class MainActivity extends Activity implements Runner.Listener {
         /* 应用读不到 /data/local/tmp（SELinux/shell_data_file），/sys/module/kernelsu
          * 在部分内核上也不生成，所以本地判断可能漏。这里用 Shizuku 以 shell 身份
          * 直接查 /proc/modules 兜底，查到就记下 boot_id。 */
-        if (!s.rootAlive && !busy && Runner.shizukuAlive() && Runner.hasPermission()) {
+        if (!busy && Runner.shizukuAlive() && Runner.hasPermission()) {
             new Thread(this::probeRootViaShell, "ghostroot-probe").start();
         }
     }
@@ -210,11 +210,20 @@ public final class MainActivity extends Activity implements Runner.Listener {
             String cnt = Runner.shellOut("/system/bin/grep -c '^kernelsu ' /proc/modules").trim();
             boolean loaded = !cnt.isEmpty() && !"0".equals(cnt);
             String bootId = Runner.shellOut("/system/bin/cat /proc/sys/kernel/random/boot_id").trim();
+            String se = Runner.shellOut("/system/bin/getenforce").trim();
+            boolean hintChanged = false;
+            if (("Enforcing".equals(se) || "Permissive".equals(se)) && !se.equals(Status.selinuxHint)) {
+                Status.selinuxHint = se;
+                hintChanged = true;
+            }
             if (loaded) {
                 Status.markRooted(this, bootId);
                 ui.post(this::refreshStatus);
             } else if (!bootId.isEmpty() && !bootId.equals(Status.savedRootBoot(this))) {
                 Status.clearRooted(this);   // 换了一次开机，旧记录作废
+                if (hintChanged) ui.post(this::refreshStatus);
+            } else if (hintChanged) {
+                ui.post(this::refreshStatus);
             }
         } catch (Throwable ignored) {
         }

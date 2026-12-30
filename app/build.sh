@@ -47,7 +47,7 @@ fi
       --manifest src/main/AndroidManifest.xml \
       -A src/main/assets \
       --min-sdk-version 31 --target-sdk-version 34 \
-      --version-code 1 --version-name 1.0
+      --version-code 7 --version-name 0.3.0
 
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
 (cd "$OUT/dex" && zip -q ../unsigned.apk classes.dex)

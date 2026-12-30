@@ -1,7 +1,12 @@
 # 推荐路线：Sesame 的 page-free select_stack（2026-12-30 实测）
 
 > 结论：**这条路线第一次就成功（约 12 秒）**，不再出现旧路线的内核 panic。
-> 在这台 TB320FC（`5.10.209-android12-9-gef44381c3e04-ab50`）上实测一次通过。
+> 在这台 TB320FC（`5.10.209-android12-9-gef44381c3e04-ab50`）上实测 3/3 次冷启动通过。
+>
+> **v7 App 已经内置这条路线**（`assets/ghostlock.so` = Sesame r13-rc6 的 `libghostlock.so`，
+> `assets/transport.json` = 本文「本机 profile」解析出的 page-free transport；已与设备上
+> `libextract.so --resolve-profile` 现场生成的那份逐键比对一致）。**App 界面点击 2/2 次冷启动成功**
+> （2026-12-30 15:21、15:27，各约 12 秒，`su -c id` = uid=0 / Enforcing）。下面保留命令行复现步骤。
 
 ## 为什么换这条
 

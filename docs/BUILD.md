@@ -13,7 +13,10 @@
 | Android NDK | 27.x（`ANDROID_NDK_HOME` 指过去） |
 | 网络 | 构建 App 时会从 Maven Central 拉 Shizuku 的 3 个 AAR（13.1.5） |
 
-## 1. 构建 native exploit
+## 1. 构建 native exploit（仅 v4–v6 的 page-based 路线需要）
+
+> v7 起 App 用 Sesame 的 page-free 路线，**不需要**重建 native：随包二进制直接取自其 APK（见 §3）。
+> 下面保留旧路线的构建方法作资料。
 
 ```sh
 git clone https://github.com/YuKongA/ghostlock-app.git
@@ -51,14 +54,27 @@ cp profile/tb320fc.bin app/src/main/assets/profile.bin
 
 > 踩过的坑：头部是 **16 字节**（有 2 字节保留），我第一次按 14 字节写，结果 native 报 `cannot load profile`。
 
-## 3. 构建 App
+## 3. 构建 App（v7+: page-free 路线）
+
+App 的 assets 是两件东西：
 
 ```sh
-cp <ghostlock 构建产物> app/src/main/assets/ghostlock-dev
+# 1) Sesame r13-rc6 的 libghostlock.so（未改动，直接取）
+unzip -p Sesame-r13-rc6.apk lib/arm64-v8a/libghostlock.so > app/src/main/assets/ghostlock.so
+
+# 2) 我们自己单子的 transport.json（page-free select_stack）
+#    在平板用 Sesame APK 解出来的 libextract.so 解析本仓库的 v4 profile：
+#    printf '1\n' | .../libextract.so --resolve-profile profile.conf --out work/transport.json \
+#        --include-dir assets/kernel_profiles
+#    （1 = lock source page_free；然后 adb pull 回来）
+#    或本地用 Sesame 源码的 cut::resolve_profile_file（我们就是这么生成的）
+
 cd app
 ./build.sh
 # 产物：app/tb320fc-ghostroot.apk
 ```
+
+（旧的 `ghostlock-dev` + `profile.bin` 是 v4–v6 的 page-based 资产，v7 已移除。）
 
 `app/build.sh` 做的事：拉/复用 Shizuku 三个 AAR → `javac` → `d8` → `aapt2 compile/link`（带 assets）
 → 打进 `classes.dex` → `zipalign` → `apksigner` 签名（首次会生成 `ghostroot.keystore`）。

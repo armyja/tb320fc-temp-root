@@ -17,6 +17,9 @@ public final class Status {
     public static final String KEY_ROOT_BOOT = "root_boot_id";
     public static final String KEY_RUNNING = "running";
 
+    /** App 沙箱读不到 /sys/fs/selinux/enforce 时，用 Shizuku 最后一次探测到的结果 */
+    public static volatile String selinuxHint = "";
+
     public boolean rootAlive;      // KernelSU 模块是否加载（唯一可靠的“当前是否临时 root”信号）
     public String selinux;         // Enforcing / Permissive / 未知
     public String kernel;          // uname -r
@@ -61,6 +64,7 @@ public final class Status {
 
     /** 先读 /sys/fs/selinux/enforce（这台机器上应用可读），失败再走系统 API。 */
     static String selinuxMode() {
+        if (!selinuxHint.isEmpty()) return selinuxHint;   // shell 的 getenforce 最权威
         String enforce = readText("/sys/fs/selinux/enforce");
         if ("1".equals(enforce)) return "Enforcing";
         if ("0".equals(enforce)) return "Permissive";
@@ -71,7 +75,7 @@ public final class Status {
             return Boolean.TRUE.equals(enforced) ? "Enforcing" : "Permissive";
         } catch (Throwable ignored) {
         }
-        return "未知";
+        return selinuxHint.isEmpty() ? "未知" : selinuxHint;
     }
 
     public static String readKernel() {

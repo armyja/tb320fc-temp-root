@@ -8,7 +8,7 @@
 - App 源码：`app/`（纯 Java，不用 Gradle，`aapt2 + javac + d8 + apksigner` 直接出包）
 - 设备适配参数：`profile/`（HOCON + 打包脚本）
 - 对上游 GhostLock 的改动：`native/patches/`
-- 预编译 App：`dist/tb320fc-ghostroot-v6.apk`
+- 预编译 App：`dist/tb320fc-ghostroot-v7.apk`
 
 ---
 
@@ -36,19 +36,20 @@ KernelSU 以 LKM 方式 late-load），重启后完全消失。
 
 ---
 
-## 二·五、推荐方案（2026-12-30 新增：Sesame page-free 路线）
+## 二·五、v7 起：page-free 路线已内置
 
-本仓库的 App 走的是 upstream GhostLock 的 **page-based** `select_stack` 路线：
-要"喷射一个页面 → 释放 → 回收"，页面被别的对象抢走时内核会在 `pselect` 竞态点 **panic 重启**。
-实测里这是最常见的失败方式（2026-12-29/30 连续 7 次）。
+v4–v6 的 App 走的是 upstream GhostLock 的 **page-based** `select_stack` 路线：
+"喷射页面 → 释放 → 回收"，页面被别的对象抢走时内核会在 `pselect` 竞态点 **panic 重启**。
+2026-12-29/30 实测连续 7 次，参数完全一致，是这条路线的固有竞态。
 
-[Sesame](https://github.com/Haoyu-UT/sesame-root) 的 **page-free select_stack** 把锁放在内核 `.bss` 的固定锚点区，
-不再依赖页面回收，**本机实测 3/3 次冷启动成功（约 12 秒）**。如果你想要更稳的路径，优先用：
+**v7 起 App 内置了 [Sesame](https://github.com/Haoyu-UT/sesame-root) 的 page-free `select_stack`**：
+锁放在内核 `.bss` 的固定锚点区，不再依赖页面回收，**本机实测 3/3 次命令行冷启动成功，且 v7 App
+界面点击 2/2 次冷启动成功（每次约 12 秒）**。
+App 里随包的是 Sesame 发布版 r13-rc6 的 `libghostlock.so`（未修改，Apache-2.0）和我们这份
+`transport.json`（由 `libextract --resolve-profile` 生成，page_free + anchor `0x2a4a598`）。
 
-- 步骤与命令：[docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md)
-- 已生成好的 profile：`profile/tb320fc-5.10.209-sesame-anchor.conf`（v4 格式，带 `anchor` = page_free）
-
-本仓库的 App（下面第三节）仍然可用，适合想一键/图形化操作、且能接受 1/3 左右成功率的场景。
+- 具体参数与命令行复现：[docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md)
+- v4–v6 的旧 page-based 路线保留在 `native/patches/` 与历史 Release 里，仅作资料。
 
 ---
 
@@ -57,7 +58,7 @@ KernelSU 以 LKM 方式 late-load），重启后完全消失。
 ### 方式 A：装 App（推荐）
 
 ```sh
-adb install -r dist/tb320fc-ghostroot-v6.apk
+adb install -r dist/tb320fc-ghostroot-v7.apk
 ```
 
 1. 先让 **Shizuku** 跑起来（App 内「通过无线调试启动」，或用 adb 拉起 `libshizuku.so`）；
@@ -65,29 +66,16 @@ adb install -r dist/tb320fc-ghostroot-v6.apk
 3. 首次会要通知权限（用于"重启后继续"），Shizuku 弹窗选 **始终允许**；
 4. 成功标志：标题变 **已临时 root**，KernelSU 里显示「工作中 [越狱模式]」。
 
-App 的行为是：**一次开机只试一次，失败自动重启**（竞态会把内核状态弄脏，同一开机内重试基本无效），
-开机后通知把你拉回来继续，最多 8 次开机。
+App 内置 **page-free** 路线（Sesame `libghostlock.so` + 我们的 `transport.json`），顺利时约 12 秒。
+行为是：**一次开机只试一次，失败自动重启**（竞态会把内核状态弄脏，同一开机内重试基本无效），
+开机后通知把你拉回来继续，最多 8 次开机；检测到已经临时 root 时不会再跑。
 
 ### 方式 B：命令行（调试用）
 
-```sh
-# 需要自己构建 native（见 docs/BUILD.md），或用 App 里的 assets/ghostlock-dev
-adb push ghostlock-dev /data/local/tmp/ghostlock-dev
-adb push profile.bin  /data/local/tmp/profile.bin
-adb shell 'chmod 755 /data/local/tmp/ghostlock-dev; sync'
-adb shell 'timeout 120 /data/local/tmp/ghostlock-dev --load-prebuilt-profile /data/local/tmp/profile.bin'
-```
+走 page-free 路线时不用 App 也可以用 `docs/SESAME_PAGEFREE.md` 里的完整 adb 命令
+（用 Sesame APK 解出来的 `libghostlock.so` + `work/transport.json`）。
 
-成功时依次看到：
-
-```
-[+] SELinux permissive
-[T+…ms] Write 1 complete
-child uid = 0
-[+] child is root!
-[*] late-load kmi=android12-5.10
-[+] KernelSU module loaded
-```
+旧 page-based 命令（v4–v6 的二进制，不再推荐）见 `docs/TROUBLESHOOT.md`。
 
 ---
 
@@ -100,7 +88,7 @@ child uid = 0
 | 失败形态 | 约 2/3 卡住（不重启，内核半死，需重启）；约 1/3 直接 panic 重启 |
 | 会不会变砖/丢数据 | **不会**。全程只改运行内存，不写分区 |
 | 期望拿到 root 的时间 | 顺利 15–25 秒；典型 3–8 分钟；运气差 10 分钟上下 |
-| Sesame page-free 路线（推荐） | 2026-12-30 实测 **3/3 次冷启动成功**，约 12 秒，无 panic |
+| v7 App（内置 page-free） | 2026-12-30 实测 **2/2 次冷启动成功**（界面点击，约 12 秒）+ CLI 3/3，无 panic |
 
 **单次失败是正常现象，不是坏了。** App 会自动重启继续。
 （问：为什么老路线会 panic、page-free 怎么修的 → 见 [docs/SESAME_PAGEFREE.md](docs/SESAME_PAGEFREE.md)）
@@ -128,7 +116,7 @@ child uid = 0
 
 ```
 app/                App 源码（Java）+ build.sh（不用 Gradle 直接出 APK）
-  src/main/assets/  随包的 ghostlock-dev（native exploit）与 profile.bin
+  src/main/assets/  随包的 ghostlock.so（Sesame page-free native）与 transport.json
 native/patches/     对上游 GhostLock 的源码改动（git diff，Apache-2.0）
 profile/            本机 HOCON 参数 + mkprofile.py（打成 native 读的 v2 二进制）
 docs/               原理、参数、构建、排障、安全边界
@@ -161,7 +149,7 @@ dist/               预编译 APK（Release 附件）
 - **[Sesame](https://github.com/Haoyu-UT/sesame-root)**（Apache-2.0）：
   GhostLock 的优化分支，贡献了本机验证通过的 **page-free select_stack 路线**、profile 提取器
   与 `sigreturn` 路线。`docs/SESAME_PAGEFREE.md` 记录的流程、`profile/tb320fc-5.10.209-sesame-anchor.conf`
-  均由其实用工具生成；我们只做了本机适配套用，未修改其代码。**特别致敬**。
+  均由其实用工具生成；v7 App 内嵌其未修改的 `libghostlock.so`（r13-rc6）。**特别致敬**。
 - **[GhostLock / LSPrivilege](https://github.com/YuKongA/ghostlock-app)**（我们用的快照 commit
   `4bcf704` 为 Apache-2.0；上游现已迁至 [LSPosed/LSPrivilege](https://github.com/LSPosed/LSPrivilege)，
   新代码为 GPL-3.0）：CVE-2026-43499 的原始利用实现与 App 框架。本仓库的 App 与 native 适配
